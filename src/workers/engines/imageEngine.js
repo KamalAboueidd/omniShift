@@ -1,4 +1,5 @@
 import { PDFDocument } from 'pdf-lib';
+import { computeTargetSize } from '../../utils/resizeMath';
 
 /**
  * Unified Image Transmutation Engine
@@ -85,11 +86,52 @@ export function encodeIco(width, height, pngBuffer) {
 }
 
 /**
+ * Draws source bitmap onto destination 2D context, using stepwise halving
+ * for large downscales (> 2x) to prevent aliasing.
+ */
+function drawResampled(sourceBitmap, srcW, srcH, dstW, dstH, dstCtx) {
+  let currentSource = sourceBitmap;
+  let curW = srcW;
+  let curH = srcH;
+  const tempCanvases = [];
+
+  try {
+    while (curW > dstW * 2 || curH > dstH * 2) {
+      const nextW = curW > dstW * 2 ? Math.max(dstW, Math.floor(curW / 2)) : curW;
+      const nextH = curH > dstH * 2 ? Math.max(dstH, Math.floor(curH / 2)) : curH;
+      if (nextW === curW && nextH === curH) break;
+
+      const stepCanvas = new OffscreenCanvas(nextW, nextH);
+      const stepCtx = stepCanvas.getContext('2d');
+      if (!stepCtx) break;
+
+      stepCtx.imageSmoothingEnabled = true;
+      stepCtx.imageSmoothingQuality = 'high';
+      stepCtx.drawImage(currentSource, 0, 0, nextW, nextH);
+
+      tempCanvases.push(stepCanvas);
+      currentSource = stepCanvas;
+      curW = nextW;
+      curH = nextH;
+    }
+
+    dstCtx.imageSmoothingEnabled = true;
+    dstCtx.imageSmoothingQuality = 'high';
+    dstCtx.drawImage(currentSource, 0, 0, dstW, dstH);
+  } finally {
+    for (const c of tempCanvases) {
+      c.width = 0;
+      c.height = 0;
+    }
+  }
+}
+
+/**
  * Master image conversion pipeline.
  * Guarantees zero distortion by adhering strictly to bitmap.width & bitmap.height.
  * Defensively disposes ImageBitmap in finally blocks to eliminate browser tab OOM crashes.
  */
-export async function executeImageTransmute(fileBuffer, sourceMimeType, targetMimeType, quality = 0.85) {
+export async function executeImageTransmute(fileBuffer, sourceMimeType, targetMimeType, quality = 0.85, resize = null) {
   let imageBitmap = null;
 
   try {
@@ -124,11 +166,36 @@ export async function executeImageTransmute(fileBuffer, sourceMimeType, targetMi
     const isIco = targetMimeType === 'image/x-icon' || targetMimeType === 'image/vnd.microsoft.icon' || targetMimeType === 'ico';
     const isJpeg = targetMimeType === 'image/jpeg' || targetMimeType === 'jpeg' || targetMimeType === 'jpg';
 
+    const isResizeActive = Boolean(resize && resize.mode && resize.mode !== 'off');
     let targetWidth = width;
     let targetHeight = height;
+    let resizeSkipped = false;
+    let icoClamped = false;
 
-    // For ICO, limit canvas bounds to 256x256 max while preserving aspect ratio
-    if (isIco) {
+    if (isResizeActive) {
+      const computed = computeTargetSize({
+        srcW: width,
+        srcH: height,
+        mode: resize.mode,
+        options: resize,
+      });
+      targetWidth = computed.width;
+      targetHeight = computed.height;
+      resizeSkipped = computed.skipped;
+
+      if (isIco && (targetWidth > 256 || targetHeight > 256)) {
+        const maxDim = 256;
+        if (targetWidth >= targetHeight) {
+          targetHeight = Math.max(1, Math.round((targetHeight * maxDim) / targetWidth));
+          targetWidth = maxDim;
+        } else {
+          targetWidth = Math.max(1, Math.round((targetWidth * maxDim) / targetHeight));
+          targetHeight = maxDim;
+        }
+        icoClamped = true;
+      }
+    } else if (isIco) {
+      // For ICO, limit canvas bounds to 256x256 max while preserving aspect ratio
       const maxDim = 256;
       if (width > maxDim || height > maxDim) {
         if (width >= height) {
@@ -138,6 +205,7 @@ export async function executeImageTransmute(fileBuffer, sourceMimeType, targetMi
           targetHeight = maxDim;
           targetWidth = Math.max(1, Math.round((width * maxDim) / height));
         }
+        icoClamped = true;
       }
     } else if (isHighResolution) {
       // Ultra-High-Resolution memory protection: clamp canvas allocation to 6000px safe ceiling
@@ -169,9 +237,13 @@ export async function executeImageTransmute(fileBuffer, sourceMimeType, targetMi
       ctx.fillRect(0, 0, targetWidth, targetHeight);
     }
 
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(imageBitmap, 0, 0, targetWidth, targetHeight);
+    if (isResizeActive && !resizeSkipped) {
+      drawResampled(imageBitmap, width, height, targetWidth, targetHeight, ctx);
+    } else {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(imageBitmap, 0, 0, targetWidth, targetHeight);
+    }
 
     // 1. Export BMP
     if (isBmp) {
@@ -213,10 +285,10 @@ export async function executeImageTransmute(fileBuffer, sourceMimeType, targetMi
       const pdfDoc = await PDFDocument.create();
       let embeddedImg = null;
 
-      // Fast-path: If the source is clean JPEG, embed directly
+      // Fast-path: If the source is clean JPEG and not resized, embed directly
       const u8 = new Uint8Array(fileBuffer);
       const isSrcJpg = u8[0] === 0xff && u8[1] === 0xd8;
-      if (isSrcJpg) {
+      if (isSrcJpg && (!isResizeActive || resizeSkipped)) {
         try {
           embeddedImg = await pdfDoc.embedJpg(fileBuffer);
         } catch {
@@ -296,8 +368,8 @@ export async function executeImageTransmute(fileBuffer, sourceMimeType, targetMi
           }
         }
 
-        // Pass 2: If STILL larger than original (e.g. converting low-res lossy image or PNG)
-        if (outputBlob.size >= fileBuffer.byteLength) {
+        // Pass 2: If STILL larger than original (skip dimension scaling when user explicitly resized)
+        if (outputBlob.size >= fileBuffer.byteLength && (!isResizeActive || resizeSkipped)) {
           const scaleFactors = [0.85, 0.72];
           for (const s of scaleFactors) {
             const scaledW = Math.max(1, Math.round(targetWidth * s));
@@ -355,6 +427,11 @@ export async function executeImageTransmute(fileBuffer, sourceMimeType, targetMi
       extraMeta: {
         width: targetWidth,
         height: targetHeight,
+        srcWidth: width,
+        srcHeight: height,
+        resizeApplied: isResizeActive && !resizeSkipped,
+        resizeSkipped: isResizeActive && resizeSkipped,
+        icoClamped,
         megapixels,
         isHighResolution,
         format: mime.replace('image/', '').toUpperCase(),

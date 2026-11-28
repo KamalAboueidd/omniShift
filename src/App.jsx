@@ -17,6 +17,34 @@ import { createWorkerInterval } from './lib/workerTimer';
 
 const ACCEPT_ATTRIBUTE = '.png,.jpg,.jpeg,.webp,.avif,.heic,.pdf,.svg,.json,.csv,.pptx,.ppt,image/png,image/jpeg,image/webp,image/avif,application/pdf,image/svg+xml,application/json,text/csv,application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
+const RESIZE_PREFS_KEY = 'omnishift_resize_prefs_v1';
+const DEFAULT_RESIZE_PREFS = {
+  percentage: 50,
+  width: 1920,
+  height: 1080,
+  lockAspect: true,
+  primaryAxis: 'width',
+  maxDimension: 1920,
+  dontEnlarge: true,
+};
+
+function loadResizeConfig() {
+  try {
+    const raw = localStorage.getItem(RESIZE_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        ...DEFAULT_RESIZE_PREFS,
+        ...parsed,
+        mode: 'off', // Always start with Resize = Off across sessions
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { ...DEFAULT_RESIZE_PREFS, mode: 'off' };
+}
+
 // Robust browser memory protection limits
 const MAX_BATCH_FILES = 20;
 const MAX_BATCH_SIZE_BYTES = 100 * 1024 * 1024; // 100 MB safe ceiling
@@ -65,7 +93,25 @@ export const App = () => {
 
   const [mode, setMode] = useState('image'); // 'image' | 'pdf' | 'data'
   const [targetMimeType, setTargetMimeType] = useState('image/webp');
+  const [resizeConfig, setResizeConfig] = useState(loadResizeConfig);
   const [validationNotice, setValidationNotice] = useState(null);
+
+  useEffect(() => {
+    try {
+      const toSave = {
+        percentage: resizeConfig.percentage,
+        width: resizeConfig.width,
+        height: resizeConfig.height,
+        lockAspect: resizeConfig.lockAspect,
+        primaryAxis: resizeConfig.primaryAxis,
+        maxDimension: resizeConfig.maxDimension,
+        dontEnlarge: resizeConfig.dontEnlarge,
+      };
+      localStorage.setItem(RESIZE_PREFS_KEY, JSON.stringify(toSave));
+    } catch {
+      // ignore storage errors
+    }
+  }, [resizeConfig]);
 
   // Auto-Download setting (persisted in localStorage)
   const [autoDownload, setAutoDownload] = useState(() => {
@@ -453,7 +499,11 @@ export const App = () => {
       if (mode === 'combine' || (targetMimeType === 'application/pdf' && rawFiles.length > 1)) {
         conversionPromise = combineFiles(rawFiles);
       } else {
-        conversionPromise = enqueueFiles(rawFiles, targetMimeType, 0.85);
+        const activeResize =
+          (activeFileType === 'image' || activeFileType === 'svg') && resizeConfig?.mode !== 'off'
+            ? resizeConfig
+            : null;
+        conversionPromise = enqueueFiles(rawFiles, targetMimeType, 0.85, activeResize);
       }
 
       // 2. Animate progress steadily across the 5-10s duration, continuing smoothly across background tabs
@@ -578,7 +628,7 @@ export const App = () => {
       if (cleanupVisibility) cleanupVisibility();
       setIsProcessing(false);
     }
-  }, [workbenchFiles, targetMimeType, autoDownload, enqueueFiles, combineFiles, handleDownloadAllZip, mode, t]);
+  }, [workbenchFiles, targetMimeType, autoDownload, enqueueFiles, combineFiles, handleDownloadAllZip, mode, activeFileType, resizeConfig, t]);
 
   const handleTriggerPdfMerge = useCallback(() => {
     if (workbenchFiles.length >= 2) {
@@ -782,6 +832,8 @@ export const App = () => {
                   onCancelConversion={handleCancelConversion}
                   targetMimeType={targetMimeType}
                   onTargetMimeChange={handleFormatChange}
+                  resizeConfig={resizeConfig}
+                  onResizeChange={setResizeConfig}
                   activeFileType={activeFileType}
                   isProcessing={isProcessing}
                   processingStep={processingStep}

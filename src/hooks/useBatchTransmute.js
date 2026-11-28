@@ -171,7 +171,7 @@ export function useBatchTransmute(options = {}) {
     }
   }, []);
 
-  const enqueueFiles = useCallback(async (files, targetMimeType = 'image/webp', quality = 0.82) => {
+  const enqueueFiles = useCallback(async (files, targetMimeType = 'image/webp', quality = 0.82, resize = null) => {
     if (!files || files.length === 0) return;
 
     setIsProcessing(true);
@@ -207,6 +207,8 @@ export function useBatchTransmute(options = {}) {
       }
       if (lowerName.endsWith('.svg')) {
         if (targetMime.includes('png')) return 'png';
+        if (targetMime.includes('webp')) return 'webp';
+        if (targetMime.includes('jpeg') || targetMime.includes('jpg')) return 'jpg';
         return 'min.svg';
       }
       if (lowerName.endsWith('.pdf')) {
@@ -246,6 +248,7 @@ export function useBatchTransmute(options = {}) {
         file: item.file,
         targetMimeType,
         quality,
+        resize,
         onProgress: (phase) => {
           setQueue((prevQueue) =>
             prevQueue.map((q) =>

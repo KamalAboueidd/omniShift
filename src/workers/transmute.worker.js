@@ -67,7 +67,7 @@ self.onmessage = async (event) => {
 
     if (task.type !== 'TRANSMUTE_TASK') return;
 
-    const { id, fileName, fileBuffer, sourceMimeType, targetMimeType, quality } = task;
+    const { id, fileName, fileBuffer, sourceMimeType, targetMimeType, quality, resize } = task;
     const originalBytes = fileBuffer ? fileBuffer.byteLength : 0;
     const lowerName = (fileName || '').toLowerCase();
 
@@ -120,9 +120,15 @@ self.onmessage = async (event) => {
     } else if (isSvg) {
       // Vector & SVG Pipeline
       postProgress('PARSING_VECTOR_DOM_NODES');
-      const targetFormat = targetMimeType.includes('png') || targetMimeType === 'PNG' ? 'PNG' : 'SVG';
+      const targetFormat = targetMimeType.includes('png') || targetMimeType === 'PNG'
+        ? 'PNG'
+        : targetMimeType.includes('webp') || targetMimeType === 'WEBP'
+        ? 'WEBP'
+        : targetMimeType.includes('jpeg') || targetMimeType.includes('jpg') || targetMimeType === 'JPEG'
+        ? 'JPEG'
+        : 'SVG';
       postProgress(`OPTIMIZING_VECTOR_GRAPHICS_${targetFormat}`);
-      const svgResult = await executeSvgTransmute(fileBuffer, targetFormat);
+      const svgResult = await executeSvgTransmute(fileBuffer, targetFormat, resize, quality);
       outputBuffer = svgResult.outputBuffer;
       outputMimeType = svgResult.outputMimeType;
       extraMeta = svgResult.extraMeta;
@@ -136,7 +142,7 @@ self.onmessage = async (event) => {
     } else {
       // Standard / Extended Raster Image Pipeline via imageEngine
       postProgress('DECODING_IMAGE_BITMAP');
-      const imageResult = await executeImageTransmute(fileBuffer, sourceMimeType, targetMimeType, quality);
+      const imageResult = await executeImageTransmute(fileBuffer, sourceMimeType, targetMimeType, quality, resize);
       outputBuffer = imageResult.outputBuffer;
       outputMimeType = imageResult.outputMimeType;
       extraMeta = imageResult.extraMeta;

@@ -154,7 +154,7 @@ export async function localFallbackTransmute(task) {
   // 5. Standard / Extended Raster Image Transmutation (WebP, PNG, JPEG, AVIF, BMP, ICO)
   const { executeImageTransmute } = await import('../workers/engines/imageEngine');
   const fileBuffer = await file.arrayBuffer();
-  const imageResult = await executeImageTransmute(fileBuffer, file.type, targetMimeType);
+  const imageResult = await executeImageTransmute(fileBuffer, file.type, targetMimeType, task.quality ?? 0.85, task.resize || null);
   const latencyMs = Math.max(1, Math.round(performance.now() - startTime));
 
   return {

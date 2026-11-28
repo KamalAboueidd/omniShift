@@ -1,3 +1,5 @@
+import { computeTargetSize } from '../../utils/resizeMath';
+
 /**
  * Vector & SVG Optimization Engine
  * Strips editor garbage, minifies XML, and executes vector-to-raster transmutation off-thread.
@@ -34,45 +36,102 @@ export function minifySvg(svgString) {
 }
 
 /**
- * Renders SVG to high-resolution PNG using OffscreenCanvas in the worker.
+ * Renders SVG directly at target dimensions using OffscreenCanvas in the worker.
  */
-export async function svgToPng(svgBuffer, scale = 2) {
+export async function svgToRaster(svgBuffer, targetMime = 'image/png', resize = null, quality = 0.85) {
   const blob = new Blob([svgBuffer], { type: 'image/svg+xml' });
-  const imageBitmap = await createImageBitmap(blob);
+  let probeBitmap = null;
+  let rasterBitmap = null;
 
-  const width = Math.max(1, Math.round(imageBitmap.width * scale));
-  const height = Math.max(1, Math.round(imageBitmap.height * scale));
+  try {
+    probeBitmap = await createImageBitmap(blob);
+    const srcW = Math.max(1, probeBitmap.width || 512);
+    const srcH = Math.max(1, probeBitmap.height || 512);
+    probeBitmap.close();
+    probeBitmap = null;
 
-  const offscreen = new OffscreenCanvas(width, height);
-  const ctx = offscreen.getContext('2d');
-  if (!ctx) {
-    throw new Error('Failed to acquire OffscreenCanvas context for SVG rasterization.');
+    const isResizeActive = Boolean(resize && resize.mode && resize.mode !== 'off');
+    let width = Math.max(1, Math.round(srcW * 2));
+    let height = Math.max(1, Math.round(srcH * 2));
+
+    if (isResizeActive) {
+      const computed = computeTargetSize({
+        srcW,
+        srcH,
+        mode: resize.mode,
+        options: resize,
+      });
+      width = computed.width;
+      height = computed.height;
+    }
+
+    // Rasterize SVG directly at target dimensions for maximum sharpness
+    try {
+      rasterBitmap = await createImageBitmap(blob, {
+        resizeWidth: width,
+        resizeHeight: height,
+        resizeQuality: 'high',
+      });
+    } catch {
+      rasterBitmap = await createImageBitmap(blob);
+    }
+
+    const isJpeg = targetMime === 'image/jpeg';
+    const offscreen = new OffscreenCanvas(width, height);
+    const ctx = offscreen.getContext('2d', { alpha: !isJpeg });
+    if (!ctx) {
+      throw new Error('Failed to acquire OffscreenCanvas context for SVG rasterization.');
+    }
+
+    if (isJpeg) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(rasterBitmap, 0, 0, width, height);
+
+    const outBlob = await offscreen.convertToBlob({
+      type: targetMime,
+      quality: targetMime === 'image/png' ? undefined : quality,
+    });
+    const outputBuffer = await outBlob.arrayBuffer();
+
+    return {
+      outputBuffer,
+      outputMimeType: targetMime,
+      extraMeta: {
+        width,
+        height,
+        srcWidth: srcW,
+        srcHeight: srcH,
+        format: `${targetMime.replace('image/', '').toUpperCase()} (Rasterized Vector)`,
+      },
+    };
+  } finally {
+    if (probeBitmap && typeof probeBitmap.close === 'function') {
+      try { probeBitmap.close(); } catch { /* ignore */ }
+    }
+    if (rasterBitmap && typeof rasterBitmap.close === 'function') {
+      try { rasterBitmap.close(); } catch { /* ignore */ }
+    }
   }
-
-  ctx.drawImage(imageBitmap, 0, 0, width, height);
-  imageBitmap.close();
-
-  const pngBlob = await offscreen.convertToBlob({ type: 'image/png' });
-  const outputBuffer = await pngBlob.arrayBuffer();
-
-  return {
-    outputBuffer,
-    outputMimeType: 'image/png',
-    extraMeta: {
-      width,
-      height,
-      renderScale: `${scale}x`,
-      format: 'PNG (Rasterized Vector)',
-    },
-  };
 }
 
 /**
  * Main SVG Transmute Pipeline
  */
-export async function executeSvgTransmute(buffer, targetFormat = 'SVG') {
-  if (targetFormat === 'PNG') {
-    return svgToPng(buffer, 2);
+export async function executeSvgTransmute(buffer, targetFormat = 'SVG', resize = null, quality = 0.85) {
+  const upper = (targetFormat || 'SVG').toUpperCase();
+  if (upper === 'PNG' || upper.includes('PNG')) {
+    return svgToRaster(buffer, 'image/png', resize, quality);
+  }
+  if (upper === 'WEBP' || upper.includes('WEBP')) {
+    return svgToRaster(buffer, 'image/webp', resize, quality);
+  }
+  if (upper === 'JPEG' || upper === 'JPG' || upper.includes('JPEG')) {
+    return svgToRaster(buffer, 'image/jpeg', resize, quality);
   }
 
   // Minified SVG

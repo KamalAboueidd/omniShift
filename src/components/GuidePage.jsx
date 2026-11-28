@@ -410,6 +410,33 @@ export const GuidePage = memo(function GuidePage({ onBackToApp }) {
                   </li>
                 </ul>
               </div>
+
+              <div className="space-y-3 pt-1">
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  Resize images
+                </h2>
+                <p>
+                  Optionally resize images during conversion in Images mode (Off by default). Dimension calculations run on the EXIF-oriented image size and use stepwise halving for large downscales (&gt;2x) to preserve sharpness.
+                </p>
+                <ul className="list-disc pl-5 rtl:pr-5 rtl:pl-0 space-y-2">
+                  <li>
+                    <strong className="text-[var(--text-primary)]">Percentage (1–400%):</strong>{' '}
+                    Scales each image relative to its own dimensions.
+                  </li>
+                  <li>
+                    <strong className="text-[var(--text-primary)]">Custom dimensions:</strong>{' '}
+                    Set width and/or height in pixels with an aspect-ratio lock (on by default, computed per file). Unlocking stretches to exact W×H.
+                  </li>
+                  <li>
+                    <strong className="text-[var(--text-primary)]">Fit within (max dimension):</strong>{' '}
+                    Limits the longest edge to a preset (512–3840px) or custom value while preserving aspect ratio.
+                  </li>
+                  <li>
+                    <strong className="text-[var(--text-primary)]">Safety &amp; upscaling:</strong>{' '}
+                    &ldquo;Don&apos;t enlarge smaller images&rdquo; skips upscaling in Custom/Fit modes. Hard cap of 16,384px per side and 100 megapixels protects worker memory.
+                  </li>
+                </ul>
+              </div>
             </article>
           )}
 

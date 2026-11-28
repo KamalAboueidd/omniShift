@@ -26,6 +26,7 @@ import { ConversionControls } from './ConversionControls';
 import { VisualDiffViewer } from './VisualDiffViewer';
 import { memoryManager } from '../lib/memoryManager';
 import { useLanguage } from '../context/LanguageContext';
+import { computeTargetSize } from '../utils/resizeMath';
 
 export const StagedFilesWorkbench = memo(function StagedFilesWorkbench({
   files = [],
@@ -37,6 +38,8 @@ export const StagedFilesWorkbench = memo(function StagedFilesWorkbench({
   onCancelConversion,
   targetMimeType,
   onTargetMimeChange,
+  resizeConfig,
+  onResizeChange,
   activeFileType,
   isProcessing = false,
   processingStep = 0,
@@ -59,8 +62,108 @@ export const StagedFilesWorkbench = memo(function StagedFilesWorkbench({
 
   // Manage in-memory Object URL for original image preview
   const [originalPreviewUrl, setOriginalPreviewUrl] = useState(null);
+  const [dimensionsMap, setDimensionsMap] = useState({});
+
+  const getFileKey = (item) => {
+    const f = item?.file || item;
+    return item?.id || `${f?.name || 'file'}_${f?.size || 0}_${f?.lastModified || 0}`;
+  };
+
+  // Lazily decode oriented image dimensions without blocking UI
+  useEffect(() => {
+    let cancelled = false;
+    const isImageMode = activeFileType === 'image' || activeFileType === 'svg';
+    if (!isImageMode || isCompleted) return;
+
+    const pending = files.filter((item) => {
+      const f = item?.file || item;
+      if (!f) return false;
+      const name = (f.name || '').toLowerCase();
+      const isImg = f.type?.startsWith('image/') || /\.(png|jpe?g|webp|avif|gif|bmp|ico|svg|heic)$/i.test(name);
+      if (!isImg) return false;
+      const key = getFileKey(item);
+      return !dimensionsMap[key];
+    });
+
+    if (pending.length === 0) return;
+
+    const decodeOne = async (fileObj) => {
+      if (typeof createImageBitmap === 'function') {
+        let bmp = null;
+        try {
+          bmp = await createImageBitmap(fileObj, { imageOrientation: 'from-image' });
+          if (bmp.width > 0 && bmp.height > 0) {
+            return { width: bmp.width, height: bmp.height };
+          }
+        } catch {
+          // fallback below
+        } finally {
+          if (bmp && typeof bmp.close === 'function') {
+            try { bmp.close(); } catch { /* ignore */ }
+          }
+        }
+      }
+
+      return new Promise((resolve) => {
+        const url = URL.createObjectURL(fileObj);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          resolve(img.naturalWidth > 0 && img.naturalHeight > 0 ? { width: img.naturalWidth, height: img.naturalHeight } : null);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          resolve(null);
+        };
+        img.src = url;
+      });
+    };
+
+    (async () => {
+      for (const item of pending) {
+        if (cancelled) break;
+        const f = item?.file || item;
+        const dims = await decodeOne(f);
+        if (cancelled || !dims) continue;
+        const key = getFileKey(item);
+        setDimensionsMap((prev) => (prev[key] ? prev : { ...prev, [key]: dims }));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [files, activeFileType, isCompleted, dimensionsMap]);
 
   const firstFile = files[0];
+  const firstImageDimensions = firstFile ? dimensionsMap[getFileKey(firstFile)] || null : null;
+
+  const isResizeActive = Boolean(
+    (activeFileType === 'image' || activeFileType === 'svg') &&
+    resizeConfig &&
+    resizeConfig.mode &&
+    resizeConfig.mode !== 'off'
+  );
+
+  const resizePreviewErrors = useMemo(() => {
+    if (!isResizeActive || isCompleted) return [];
+    const errs = [];
+    for (const item of files) {
+      const dims = dimensionsMap[getFileKey(item)];
+      if (!dims) continue;
+      try {
+        computeTargetSize({
+          srcW: dims.width,
+          srcH: dims.height,
+          mode: resizeConfig.mode,
+          options: resizeConfig,
+        });
+      } catch (err) {
+        errs.push({ name: item.name || item.fileName, error: err.message });
+      }
+    }
+    return errs;
+  }, [files, dimensionsMap, isResizeActive, isCompleted, resizeConfig]);
   const isFirstImage = firstFile && (
     firstFile.type?.startsWith('image/') ||
     firstFile.name?.toLowerCase().match(/\.(png|jpe?g|webp|avif|gif)$/i)
@@ -303,6 +406,14 @@ export const StagedFilesWorkbench = memo(function StagedFilesWorkbench({
         />
       )}
 
+      {/* Inline Megapixel / Dimension Cap Warning */}
+      {resizePreviewErrors.length > 0 && (
+        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs font-mono text-red-400 flex items-start gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <span>{resizePreviewErrors[0].error}</span>
+        </div>
+      )}
+
       {/* File Cards Grid (Always visible with direct download action per file) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
           {files.map((item, idx) => {
@@ -341,9 +452,51 @@ export const StagedFilesWorkbench = memo(function StagedFilesWorkbench({
                         <span>{t('converting')}</span>
                       </p>
                     ) : (
-                      <p className="text-[11px] text-[var(--text-muted)] font-mono">
-                        {formatBytes(itemOriginalBytes)}
-                      </p>
+                      <div className="space-y-0.5">
+                        <p className="text-[11px] text-[var(--text-muted)] font-mono">
+                          {formatBytes(itemOriginalBytes)}
+                        </p>
+                        {(() => {
+                          const dims = dimensionsMap[getFileKey(item)];
+                          if (!dims) return null;
+                          if (!isResizeActive) {
+                            return (
+                              <p className="text-[10px] font-mono tabular-nums text-[var(--text-muted)] opacity-80">
+                                {dims.width}×{dims.height}
+                              </p>
+                            );
+                          }
+                          try {
+                            const res = computeTargetSize({
+                              srcW: dims.width,
+                              srcH: dims.height,
+                              mode: resizeConfig.mode,
+                              options: resizeConfig,
+                            });
+                            if (res.skipped) {
+                              return (
+                                <p className="text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
+                                  {dims.width}×{dims.height} • No resize needed
+                                </p>
+                              );
+                            }
+                            const isIcoTarget = targetMimeType?.includes('icon');
+                            const icoCapped = isIcoTarget && (res.width > 256 || res.height > 256);
+                            return (
+                              <p className="text-[10px] font-mono tabular-nums text-[#FF5A1F]">
+                                {dims.width}×{dims.height} → {res.width}×{res.height}
+                                {icoCapped ? ' (ICO max 256px)' : ''}
+                              </p>
+                            );
+                          } catch (err) {
+                            return (
+                              <p className="text-[10px] font-mono text-red-500 truncate max-w-[190px]" title={err.message}>
+                                {dims.width}×{dims.height} • Exceeds limit
+                              </p>
+                            );
+                          }
+                        })()}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -382,6 +535,9 @@ export const StagedFilesWorkbench = memo(function StagedFilesWorkbench({
             activeFileType={activeFileType}
             targetMimeType={targetMimeType}
             onTargetMimeChange={onTargetMimeChange}
+            resizeConfig={resizeConfig}
+            onResizeChange={onResizeChange}
+            firstImageDimensions={firstImageDimensions}
             onTriggerPdfMerge={onTriggerPdfMerge}
             disabled={isProcessing}
             pdfCount={pdfCount}

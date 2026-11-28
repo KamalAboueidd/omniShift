@@ -306,6 +306,7 @@ class WorkerPool {
           sourceMimeType: sourceMime,
           targetMimeType: task.targetMimeType,
           quality: task.quality ?? 1.0,
+          resize: task.resize || null,
         };
 
         // ZERO-COPY: Transfer buffer ownership to Worker
