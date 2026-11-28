@@ -1,4 +1,6 @@
-import pako from 'pako/dist/pako.js';
+import * as pakoNs from 'pako/dist/pako.js';
+
+const pako = pakoNs.default || pakoNs;
 
 export default pako;
 export const inflate = pako.inflate;

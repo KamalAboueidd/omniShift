@@ -77,7 +77,7 @@ export default defineConfig({
     ],
   },
   optimizeDeps: {
-    exclude: ['pako'],
+    include: ['pako', 'pako/dist/pako.js'],
   },
   server: {},
   preview: {},

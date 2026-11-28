@@ -88,17 +88,101 @@ export function encodeIco(width, height, pngBuffer) {
 /**
  * Draws source bitmap onto destination 2D context, using stepwise halving
  * for large downscales (> 2x) to prevent aliasing.
+ * Supports 'stretch' (default), 'cover' (centered crop), and 'contain' (letterboxed fit).
  */
-function drawResampled(sourceBitmap, srcW, srcH, dstW, dstH, dstCtx) {
+function drawResampled(sourceBitmap, srcW, srcH, dstW, dstH, dstCtx, fitMode = 'stretch', padBg = 'transparent', isOpaqueFormat = false) {
+  let sx = 0;
+  let sy = 0;
+  let sw = srcW;
+  let sh = srcH;
+  let dx = 0;
+  let dy = 0;
+  let dw = dstW;
+  let dh = dstH;
+
+  if (fitMode === 'cover') {
+    const scale = Math.max(dstW / srcW, dstH / srcH);
+    sw = Math.min(srcW, dstW / scale);
+    sh = Math.min(srcH, dstH / scale);
+    sx = (srcW - sw) / 2;
+    sy = (srcH - sh) / 2;
+  } else if (fitMode === 'contain') {
+    const scale = Math.min(dstW / srcW, dstH / srcH);
+    dw = Math.max(1, Math.round(srcW * scale));
+    dh = Math.max(1, Math.round(srcH * scale));
+    dx = Math.round((dstW - dw) / 2);
+    dy = Math.round((dstH - dh) / 2);
+
+    // Paint padding background before drawing contained image
+    if (padBg === 'black') {
+      dstCtx.fillStyle = '#000000';
+      dstCtx.fillRect(0, 0, dstW, dstH);
+    } else if (padBg === 'white' || isOpaqueFormat) {
+      dstCtx.fillStyle = '#FFFFFF';
+      dstCtx.fillRect(0, 0, dstW, dstH);
+    } else if (padBg === 'blur') {
+      // Draw blurred cover background
+      const cScale = Math.max(dstW / srcW, dstH / srcH);
+      const cSw = Math.min(srcW, dstW / cScale);
+      const cSh = Math.min(srcH, dstH / cScale);
+      const cSx = (srcW - cSw) / 2;
+      const cSy = (srcH - cSh) / 2;
+
+      dstCtx.save();
+      if ('filter' in dstCtx) {
+        dstCtx.filter = 'blur(24px)';
+        dstCtx.drawImage(sourceBitmap, cSx, cSy, cSw, cSh, -24, -24, dstW + 48, dstH + 48);
+      } else {
+        // Fallback soft blur via tiny downscale + upscale
+        const tiny = new OffscreenCanvas(32, 32);
+        const tCtx = tiny.getContext('2d');
+        if (tCtx) {
+          tCtx.drawImage(sourceBitmap, cSx, cSy, cSw, cSh, 0, 0, 32, 32);
+          dstCtx.imageSmoothingEnabled = true;
+          dstCtx.imageSmoothingQuality = 'high';
+          dstCtx.drawImage(tiny, 0, 0, dstW, dstH);
+          tiny.width = 0;
+          tiny.height = 0;
+        }
+      }
+      dstCtx.restore();
+    }
+  }
+
   let currentSource = sourceBitmap;
-  let curW = srcW;
-  let curH = srcH;
+  let curW = sw;
+  let curH = sh;
+  let curSx = sx;
+  let curSy = sy;
+  let curSw = sw;
+  let curSh = sh;
   const tempCanvases = [];
 
   try {
-    while (curW > dstW * 2 || curH > dstH * 2) {
-      const nextW = curW > dstW * 2 ? Math.max(dstW, Math.floor(curW / 2)) : curW;
-      const nextH = curH > dstH * 2 ? Math.max(dstH, Math.floor(curH / 2)) : curH;
+    // If cropping ('cover'), first extract the cropped region if stepwise halving is needed
+    if (fitMode === 'cover' && (sw > dw * 2 || sh > dh * 2)) {
+      const cropW = Math.max(dw, Math.round(sw / 2));
+      const cropH = Math.max(dh, Math.round(sh / 2));
+      const cropCanvas = new OffscreenCanvas(cropW, cropH);
+      const cropCtx = cropCanvas.getContext('2d');
+      if (cropCtx) {
+        cropCtx.imageSmoothingEnabled = true;
+        cropCtx.imageSmoothingQuality = 'high';
+        cropCtx.drawImage(sourceBitmap, sx, sy, sw, sh, 0, 0, cropW, cropH);
+        tempCanvases.push(cropCanvas);
+        currentSource = cropCanvas;
+        curW = cropW;
+        curH = cropH;
+        curSx = 0;
+        curSy = 0;
+        curSw = cropW;
+        curSh = cropH;
+      }
+    }
+
+    while (curW > dw * 2 || curH > dh * 2) {
+      const nextW = curW > dw * 2 ? Math.max(dw, Math.floor(curW / 2)) : curW;
+      const nextH = curH > dh * 2 ? Math.max(dh, Math.floor(curH / 2)) : curH;
       if (nextW === curW && nextH === curH) break;
 
       const stepCanvas = new OffscreenCanvas(nextW, nextH);
@@ -107,17 +191,21 @@ function drawResampled(sourceBitmap, srcW, srcH, dstW, dstH, dstCtx) {
 
       stepCtx.imageSmoothingEnabled = true;
       stepCtx.imageSmoothingQuality = 'high';
-      stepCtx.drawImage(currentSource, 0, 0, nextW, nextH);
+      stepCtx.drawImage(currentSource, curSx, curSy, curSw, curSh, 0, 0, nextW, nextH);
 
       tempCanvases.push(stepCanvas);
       currentSource = stepCanvas;
       curW = nextW;
       curH = nextH;
+      curSx = 0;
+      curSy = 0;
+      curSw = nextW;
+      curSh = nextH;
     }
 
     dstCtx.imageSmoothingEnabled = true;
     dstCtx.imageSmoothingQuality = 'high';
-    dstCtx.drawImage(currentSource, 0, 0, dstW, dstH);
+    dstCtx.drawImage(currentSource, curSx, curSy, curSw, curSh, dx, dy, dw, dh);
   } finally {
     for (const c of tempCanvases) {
       c.width = 0;
@@ -238,7 +326,17 @@ export async function executeImageTransmute(fileBuffer, sourceMimeType, targetMi
     }
 
     if (isResizeActive && !resizeSkipped) {
-      drawResampled(imageBitmap, width, height, targetWidth, targetHeight, ctx);
+      drawResampled(
+        imageBitmap,
+        width,
+        height,
+        targetWidth,
+        targetHeight,
+        ctx,
+        resize.fitMode || 'stretch',
+        resize.padBg || 'transparent',
+        isJpeg || isBmp
+      );
     } else {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';

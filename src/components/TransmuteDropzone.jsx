@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { UploadCloud, FileText, Combine, Cpu, CheckCircle2 } from 'lucide-react';
+import { UploadCloud, FileText, Combine, Cpu, CheckCircle2, Maximize2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -76,6 +76,13 @@ export const TransmuteDropzone = memo(function TransmuteDropzone({
       subtitle: t('dropSubtitleImage'),
       Icon: UploadCloud,
     },
+    resize: {
+      headline: 'Drop an image to resize with live preview, or',
+      accept: '.png,.jpg,.jpeg,.webp,.avif,.heic,.svg,image/png,image/jpeg,image/webp,image/avif,image/svg+xml',
+      extensions: ['1 Image', 'Custom W×H', 'Canva Presets', 'Live Preview'],
+      subtitle: 'Live Canvas Preview • Exact Pixel Dimensions • 100% Client-Side',
+      Icon: Maximize2,
+    },
     pdf: {
       headline: t('dropHeadlinePdf'),
       accept: '.pdf,application/pdf',
@@ -111,7 +118,7 @@ export const TransmuteDropzone = memo(function TransmuteDropzone({
       <input
         ref={fileInputRef}
         type="file"
-        multiple
+        multiple={activeMode !== 'resize'}
         accept={currentMode.accept}
         onChange={handleInputChange}
         className="sr-only"

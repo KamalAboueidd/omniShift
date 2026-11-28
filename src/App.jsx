@@ -4,6 +4,7 @@ import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { TransmuteDropzone } from './components/TransmuteDropzone';
 import { StagedFilesWorkbench } from './components/StagedFilesWorkbench';
+import { ResizeWorkbench } from './components/ResizeWorkbench';
 import { GlobalDropOverlay } from './components/GlobalDropOverlay';
 import { GuidePage } from './components/GuidePage';
 import { NotFoundPage } from './components/NotFoundPage';
@@ -26,6 +27,8 @@ const DEFAULT_RESIZE_PREFS = {
   primaryAxis: 'width',
   maxDimension: 1920,
   dontEnlarge: true,
+  fitMode: 'contain',
+  padBg: 'transparent',
 };
 
 function loadResizeConfig() {
@@ -33,9 +36,17 @@ function loadResizeConfig() {
     const raw = localStorage.getItem(RESIZE_PREFS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const validInt = (v, fallback, min = 1, max = 16384) => {
+        const n = Number(v);
+        return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
+      };
       return {
         ...DEFAULT_RESIZE_PREFS,
         ...parsed,
+        percentage: validInt(parsed.percentage, DEFAULT_RESIZE_PREFS.percentage, 1, 400),
+        width: validInt(parsed.width, DEFAULT_RESIZE_PREFS.width, 1, 16384),
+        height: validInt(parsed.height, DEFAULT_RESIZE_PREFS.height, 1, 16384),
+        maxDimension: validInt(parsed.maxDimension, DEFAULT_RESIZE_PREFS.maxDimension, 1, 16384),
         mode: 'off', // Always start with Resize = Off across sessions
       };
     }
@@ -106,6 +117,8 @@ export const App = () => {
         primaryAxis: resizeConfig.primaryAxis,
         maxDimension: resizeConfig.maxDimension,
         dontEnlarge: resizeConfig.dontEnlarge,
+        fitMode: resizeConfig.fitMode,
+        padBg: resizeConfig.padBg,
       };
       localStorage.setItem(RESIZE_PREFS_KEY, JSON.stringify(toSave));
     } catch {
@@ -274,6 +287,46 @@ export const App = () => {
         );
 
       const currentMode = modeRef.current;
+
+      // Dedicated single-image Resize Studio mode
+      if (currentMode === 'resize') {
+        const validImages = newFiles.filter(
+          (f) => f.type?.startsWith('image/') || /\.(png|jpe?g|webp|avif|heic|bmp|gif|svg|ico)$/i.test(f.name || '')
+        );
+        if (validImages.length === 0) {
+          setValidationNotice('Resize mode supports image files only (PNG, JPG, WebP, AVIF, SVG).');
+          return;
+        }
+        const singleFile = validImages[0];
+        if (newFiles.length > 1) {
+          setValidationNotice('Resize mode processes one image at a time — loaded the first image.');
+        } else {
+          setValidationNotice(limitAlert);
+        }
+
+        const lower = (singleFile.name || '').toLowerCase();
+        let defaultOutMime = 'image/png';
+        if (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || singleFile.type === 'image/jpeg') defaultOutMime = 'image/jpeg';
+        else if (lower.endsWith('.webp') || singleFile.type === 'image/webp') defaultOutMime = 'image/webp';
+        else if (lower.endsWith('.avif') || singleFile.type === 'image/avif') defaultOutMime = 'image/avif';
+
+        setTargetMimeType(defaultOutMime);
+        setWorkbenchFiles([
+          {
+            id: `file_${Date.now()}_0`,
+            file: singleFile,
+            name: singleFile.name,
+            fileName: singleFile.name,
+            size: singleFile.size,
+            originalBytes: singleFile.size,
+            type: singleFile.type,
+            status: 'STAGED',
+          },
+        ]);
+        setConversionState('staged');
+        return;
+      }
+
       let effectiveFiles = newFiles;
       let nextMime = 'image/webp';
 
@@ -498,12 +551,14 @@ export const App = () => {
       let conversionPromise;
       if (mode === 'combine' || (targetMimeType === 'application/pdf' && rawFiles.length > 1)) {
         conversionPromise = combineFiles(rawFiles);
-      } else {
+      } else if (mode === 'resize') {
         const activeResize =
-          (activeFileType === 'image' || activeFileType === 'svg') && resizeConfig?.mode !== 'off'
+          resizeConfig?.mode && resizeConfig.mode !== 'off'
             ? resizeConfig
-            : null;
-        conversionPromise = enqueueFiles(rawFiles, targetMimeType, 0.85, activeResize);
+            : { ...resizeConfig, mode: 'custom' };
+        conversionPromise = enqueueFiles(rawFiles, targetMimeType, 0.9, activeResize);
+      } else {
+        conversionPromise = enqueueFiles(rawFiles, targetMimeType, 0.85, null);
       }
 
       // 2. Animate progress steadily across the 5-10s duration, continuing smoothly across background tabs
@@ -628,7 +683,7 @@ export const App = () => {
       if (cleanupVisibility) cleanupVisibility();
       setIsProcessing(false);
     }
-  }, [workbenchFiles, targetMimeType, autoDownload, enqueueFiles, combineFiles, handleDownloadAllZip, mode, activeFileType, resizeConfig, t]);
+  }, [workbenchFiles, targetMimeType, autoDownload, enqueueFiles, combineFiles, handleDownloadAllZip, mode, resizeConfig, t]);
 
   const handleTriggerPdfMerge = useCallback(() => {
     if (workbenchFiles.length >= 2) {
@@ -762,6 +817,20 @@ export const App = () => {
                       <button
                         type="button"
                         onClick={() => {
+                          setMode('resize');
+                          setTargetMimeType('image/png');
+                        }}
+                        className={`px-3 py-1 sm:px-3.5 sm:py-1.5 text-[11px] sm:text-xs rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                          mode === 'resize'
+                            ? 'bg-[#FF5A1F] text-black shadow-xs font-semibold'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-2)] font-medium'
+                        }`}
+                      >
+                        Resize
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
                           setMode('pdf');
                           setTargetMimeType('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
                         }}
@@ -821,7 +890,28 @@ export const App = () => {
               )}
 
               {/* Step 2 & 3: Staged Files Review, Live Conversion & Instant Download */}
-              {hasFiles && !isIngestingFiles && (
+              {hasFiles && !isIngestingFiles && mode === 'resize' && (
+                <ResizeWorkbench
+                  fileItem={workbenchFiles[0]}
+                  conversionState={conversionState}
+                  targetMimeType={targetMimeType}
+                  onTargetMimeChange={handleFormatChange}
+                  resizeConfig={resizeConfig}
+                  onResizeChange={setResizeConfig}
+                  onStartConversion={handleStartConversion}
+                  onCancelConversion={handleCancelConversion}
+                  onClearAll={handleClearAll}
+                  onChangeImage={() => {
+                    handleClearAll();
+                    setTimeout(() => addMoreInputRef.current?.click(), 60);
+                  }}
+                  onDownloadIndividual={handleDownloadIndividual}
+                  isProcessing={isProcessing}
+                  processingProgress={processingProgress}
+                />
+              )}
+
+              {hasFiles && !isIngestingFiles && mode !== 'resize' && (
                 <StagedFilesWorkbench
                   files={workbenchFiles}
                   conversionState={conversionState}
@@ -832,8 +922,6 @@ export const App = () => {
                   onCancelConversion={handleCancelConversion}
                   targetMimeType={targetMimeType}
                   onTargetMimeChange={handleFormatChange}
-                  resizeConfig={resizeConfig}
-                  onResizeChange={setResizeConfig}
                   activeFileType={activeFileType}
                   isProcessing={isProcessing}
                   processingStep={processingStep}
