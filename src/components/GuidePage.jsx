@@ -11,7 +11,10 @@ import {
   Terminal,
   Zap,
   ChevronRight,
-  HelpCircle
+  HelpCircle,
+  Maximize2,
+  Menu,
+  X
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { cn } from '../lib/utils';
@@ -19,6 +22,7 @@ import { cn } from '../lib/utils';
 export const GuidePage = memo(function GuidePage({ onBackToApp }) {
   const { lang, t } = useLanguage();
   const [activeDoc, setActiveDoc] = useState('overview');
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
 
   const docsNav = [
     {
@@ -32,6 +36,7 @@ export const GuidePage = memo(function GuidePage({ onBackToApp }) {
       category: t('catEngines'),
       items: [
         { id: 'images', label: t('docImageEngine'), icon: Image },
+        { id: 'resize', label: 'Resize Studio (Canvas)', icon: Maximize2 },
         { id: 'pdf', label: t('docPdfEngine'), icon: FileText },
         { id: 'combine', label: t('docCombineEngine'), icon: Combine },
         { id: 'data', label: t('docDataEngine'), icon: Database },
@@ -64,7 +69,7 @@ export const GuidePage = memo(function GuidePage({ onBackToApp }) {
               'py-1.5',
               'text-xs',
               'font-mono',
-              'font-medium',
+              'font-bold',
               'text-[var(--text-primary)]',
               'hover:text-[#FF5A1F]',
               'transition-colors',
@@ -77,16 +82,89 @@ export const GuidePage = memo(function GuidePage({ onBackToApp }) {
             <span>{t('returnToStudio')}</span>
           </button>
         </div>
+
+        {/* Mobile Sidebar Toggle Button (no hover effects) */}
+        <button
+          type="button"
+          onClick={() => setIsMobileNavOpen(true)}
+          aria-label="Open guide contents"
+          className="md:hidden inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-bold text-[var(--text-primary)] bg-transparent border border-[var(--border-color)] rounded-md cursor-pointer"
+        >
+          <Menu className="h-3.5 w-3.5" />
+          <span>Content</span>
+        </button>
       </div>
 
-      {/* Main Layout: Left Sidebar + Right Content */}
+      {/* Mobile Slide-Over Sidebar Drawer */}
+      {isMobileNavOpen && (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+            onClick={() => setIsMobileNavOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="fixed top-0 bottom-0 right-0 z-50 w-72 max-w-[85vw] bg-[var(--bg-surface-1)] border-l border-[var(--border-color)] p-5 overflow-y-auto shadow-2xl">
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-[var(--border-color)]">
+              <span className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                Content
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsMobileNavOpen(false)}
+                aria-label="Close guide contents"
+                className="p-1 text-[var(--text-muted)] bg-transparent border-none cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-6">
+              {docsNav.map((group) => (
+                <div key={group.category} className="space-y-1.5">
+                  <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] px-2">
+                    {group.category}
+                  </p>
+                  <div className="space-y-0.5">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeDoc === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveDoc(item.id);
+                            setIsMobileNavOpen(false);
+                            window.scrollTo({ top: 0, behavior: 'instant' });
+                          }}
+                          className={cn(
+                            'w-full flex items-center justify-between px-2.5 py-2 text-xs font-bold text-left rtl:text-right cursor-pointer border-none bg-transparent',
+                            isActive ? 'text-[#FF5A1F]' : 'text-[var(--text-muted)]'
+                          )}
+                        >
+                          <div className="flex items-center gap-2 truncate">
+                            <Icon className={cn('h-3.5 w-3.5 shrink-0', isActive ? 'text-[#FF5A1F]' : 'opacity-70')} strokeWidth={1.75} />
+                            <span className="truncate">{item.label}</span>
+                          </div>
+                          <ChevronRight className={cn('h-3 w-3 shrink-0 rtl:rotate-180', isActive ? 'opacity-100 text-[#FF5A1F]' : 'opacity-0')} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Layout: Left Sidebar (Desktop) + Right Content */}
       <div className={cn('flex', 'flex-col', 'md:flex-row', 'gap-8', 'mt-6', 'items-start')}>
-        {/* Sidebar */}
-        <aside className={cn('w-full', 'md:w-64', 'shrink-0', 'self-start')}>
+        {/* Desktop Sidebar */}
+        <aside className={cn('hidden', 'md:block', 'md:w-64', 'shrink-0', 'self-start')}>
           <div className={cn('sticky', 'top-6', 'space-y-6')}>
             {docsNav.map((group) => (
               <div key={group.category} className="space-y-1.5">
-                <p className={cn('font-mono', 'text-[11px]', 'font-semibold', 'uppercase', 'tracking-wider', 'text-[var(--text-muted)]', 'px-2')}>
+                <p className={cn('font-mono', 'text-[11px]', 'font-bold', 'uppercase', 'tracking-wider', 'text-[var(--text-muted)]', 'px-2')}>
                   {group.category}
                 </p>
                 <div className="space-y-0.5">
@@ -102,14 +180,14 @@ export const GuidePage = memo(function GuidePage({ onBackToApp }) {
                           window.scrollTo({ top: 0, behavior: 'instant' });
                         }}
                         className={cn(
-                          'w-full flex items-center justify-between px-2.5 py-1.5 text-xs transition-colors text-left rtl:text-right cursor-pointer border-none bg-transparent',
+                          'w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-bold transition-colors text-left rtl:text-right cursor-pointer border-none bg-transparent',
                           isActive
-                            ? 'text-[#FF5A1F] font-medium'
-                            : 'text-[var(--text-muted)] hover:text-[#FF5A1F] font-medium'
+                            ? 'text-[#FF5A1F]'
+                            : 'text-[var(--text-muted)] hover:text-[#FF5A1F]'
                         )}
                       >
                         <div className={cn('flex', 'items-center', 'gap-2', 'truncate')}>
-                          <Icon className={cn('h-3.5', 'w-3.5', 'shrink-0', isActive ? 'text-[#FF5A1F]' : 'opacity-70')} strokeWidth={1.5} />
+                          <Icon className={cn('h-3.5', 'w-3.5', 'shrink-0', isActive ? 'text-[#FF5A1F]' : 'opacity-70')} strokeWidth={1.75} />
                           <span className="truncate">{item.label}</span>
                         </div>
                         <ChevronRight className={cn('h-3', 'w-3', 'shrink-0', 'rtl:rotate-180', 'transition-opacity', isActive ? 'opacity-100 text-[#FF5A1F]' : 'opacity-0')} />
@@ -122,8 +200,8 @@ export const GuidePage = memo(function GuidePage({ onBackToApp }) {
           </div>
         </aside>
 
-        {/* Right Content Area: Clean Prose Typography without Cards */}
-        <div className={cn('flex-1', 'min-w-0', 'max-w-3xl', 'pb-16')}>
+        {/* Right Content Area: Bold Typography without Cards */}
+        <div className={cn('flex-1', 'min-w-0', 'max-w-3xl', 'pb-16', 'font-bold')}>
           
           {/* ARTICLE 1: Overview */}
           {activeDoc === 'overview' && (
@@ -172,57 +250,57 @@ export const GuidePage = memo(function GuidePage({ onBackToApp }) {
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
                       <tr>
-                        <td className="p-2 sm:p-2.5 font-semibold text-[var(--text-primary)]">
+                        <td className="p-2 sm:p-2.5 font-bold text-[var(--text-primary)]">
                           {lang === 'ar' ? 'الخصوصية والأمان' : 'Data Privacy'}
                         </td>
-                        <td className="p-2 sm:p-2.5 text-emerald-500 font-medium">
+                        <td className="p-2 sm:p-2.5 text-[#FF5A1F] font-bold">
                           {lang === 'ar' ? 'محلية 100% (صفر رفع)' : '100% Local (Zero Egress)'}
                         </td>
-                        <td className="p-2 sm:p-2.5 text-red-400">
+                        <td className="p-2 sm:p-2.5 text-[var(--text-muted)]">
                           {lang === 'ar' ? 'تُرفع لسيرفرات خارجية' : 'Uploaded to remote disks'}
                         </td>
                       </tr>
                       <tr>
-                        <td className="p-2 sm:p-2.5 font-semibold text-[var(--text-primary)]">
+                        <td className="p-2 sm:p-2.5 font-bold text-[var(--text-primary)]">
                           {lang === 'ar' ? 'سرعة المعالجة' : 'Processing Speed'}
                         </td>
-                        <td className="p-2 sm:p-2.5 text-emerald-500 font-medium">
+                        <td className="p-2 sm:p-2.5 text-[#FF5A1F] font-bold">
                           {lang === 'ar' ? 'فورية في أجزاء من الثانية' : 'Instant (CPU Bound)'}
                         </td>
-                        <td className="p-2 sm:p-2.5">
+                        <td className="p-2 sm:p-2.5 text-[var(--text-muted)]">
                           {lang === 'ar' ? 'تعتمد على سرعة رفع الإنترنت' : 'Throttled by network upload'}
                         </td>
                       </tr>
                       <tr>
-                        <td className="p-2 sm:p-2.5 font-semibold text-[var(--text-primary)]">
+                        <td className="p-2 sm:p-2.5 font-bold text-[var(--text-primary)]">
                           {lang === 'ar' ? 'استهلاك باقة الإنترنت' : 'Bandwidth Usage'}
                         </td>
-                        <td className="p-2 sm:p-2.5 text-emerald-500 font-medium">
+                        <td className="p-2 sm:p-2.5 text-[#FF5A1F] font-bold">
                           {lang === 'ar' ? '0 بايت (صفر استهلاك)' : '0 Bytes transferred'}
                         </td>
-                        <td className="p-2 sm:p-2.5">
+                        <td className="p-2 sm:p-2.5 text-[var(--text-muted)]">
                           {lang === 'ar' ? 'ضعف حجم الملف (رفع + تنزيل)' : '2x file size (Up + Down)'}
                         </td>
                       </tr>
                       <tr>
-                        <td className="p-2 sm:p-2.5 font-semibold text-[var(--text-primary)]">
+                        <td className="p-2 sm:p-2.5 font-bold text-[var(--text-primary)]">
                           {lang === 'ar' ? 'العمل بدون إنترنت' : 'Offline Capability'}
                         </td>
-                        <td className="p-2 sm:p-2.5 text-emerald-500 font-medium">
+                        <td className="p-2 sm:p-2.5 text-[#FF5A1F] font-bold">
                           {lang === 'ar' ? 'شغال 100% كـ PWA' : 'Fully functional offline'}
                         </td>
-                        <td className="p-2 sm:p-2.5 text-red-400">
+                        <td className="p-2 sm:p-2.5 text-[var(--text-muted)]">
                           {lang === 'ar' ? 'يتوقف تماماً' : 'Fails without connection'}
                         </td>
                       </tr>
                       <tr>
-                        <td className="p-2 sm:p-2.5 font-semibold text-[var(--text-primary)]">
+                        <td className="p-2 sm:p-2.5 font-bold text-[var(--text-primary)]">
                           {lang === 'ar' ? 'الحد الأقصى للتكلفة' : 'Limits & Pricing'}
                         </td>
-                        <td className="p-2 sm:p-2.5 text-emerald-500 font-medium">
+                        <td className="p-2 sm:p-2.5 text-[#FF5A1F] font-bold">
                           {lang === 'ar' ? 'مجاني وبلا حدود للأبد' : 'Free & Unlimited forever'}
                         </td>
-                        <td className="p-2 sm:p-2.5">
+                        <td className="p-2 sm:p-2.5 text-[var(--text-muted)]">
                           {lang === 'ar' ? 'اشتراكات وحدود للملفات' : 'Daily quotas & paywalls'}
                         </td>
                       </tr>
@@ -410,30 +488,57 @@ export const GuidePage = memo(function GuidePage({ onBackToApp }) {
                   </li>
                 </ul>
               </div>
+            </article>
+          )}
+
+          {/* ARTICLE 3B: RESIZE STUDIO */}
+          {activeDoc === 'resize' && (
+            <article className={cn('space-y-5', 'text-sm', 'text-[var(--text-muted)]', 'leading-relaxed', 'font-bold')}>
+              <div>
+                <h1 className={cn('text-2xl sm:text-3xl', 'font-bold', 'tracking-tight', 'text-[var(--text-primary)]')}>
+                  Resize Studio (Live Canvas &amp; Presets)
+                </h1>
+                <p className="mt-3 text-base text-[var(--text-muted)]">
+                  Resize single images with a live visual canvas preview, exact pixel controls, social presets, and zero server uploads.
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <h2 className="text-base font-bold text-[var(--text-primary)]">
+                  Sizing Modes &amp; Presets
+                </h2>
+                <ul className="list-disc pl-5 space-y-2">
+                  <li>
+                    <strong className="text-[var(--text-primary)]">Custom Size (W × H):</strong>{' '}
+                    Defaults to the uploaded image&apos;s original dimensions with an aspect-ratio lock. Unlocking lets you target any exact dimensions.
+                  </li>
+                  <li>
+                    <strong className="text-[var(--text-primary)]">Quick Scale (%):</strong>{' '}
+                    One-click scaling at 25%, 50%, 75%, 100%, 150%, or 200% with real-time visual preview scaling.
+                  </li>
+                  <li>
+                    <strong className="text-[var(--text-primary)]">Canva-Style Presets:</strong>{' '}
+                    Searchable social &amp; display presets including Instagram Post (1080×1080), Story/Reel (1080×1920), YouTube Thumbnail (1280×720), Presentation (1920×1080), 4K UHD (3840×2160), Facebook Cover (820×312), X Post (1600×900), LinkedIn Banner (1584×396), and Avatar (512×512).
+                  </li>
+                </ul>
+              </div>
 
               <div className="space-y-3 pt-1">
-                <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                  Resize images
+                <h2 className="text-base font-bold text-[var(--text-primary)]">
+                  Aspect Ratio Fit &amp; Quality
                 </h2>
-                <p>
-                  Optionally resize images during conversion in Images mode (Off by default). Dimension calculations run on the EXIF-oriented image size and use stepwise halving for large downscales (&gt;2x) to preserve sharpness.
-                </p>
-                <ul className="list-disc pl-5 rtl:pr-5 rtl:pl-0 space-y-2">
+                <ul className="list-disc pl-5 space-y-2">
                   <li>
-                    <strong className="text-[var(--text-primary)]">Percentage (1–400%):</strong>{' '}
-                    Scales each image relative to its own dimensions.
+                    <strong className="text-[var(--text-primary)]">Fit (Default):</strong>{' '}
+                    Keeps 100% of the image visible with zero cropping. Choose Transparent, White, Black, or Blur padding for any extra canvas space.
                   </li>
                   <li>
-                    <strong className="text-[var(--text-primary)]">Custom dimensions:</strong>{' '}
-                    Set width and/or height in pixels with an aspect-ratio lock (on by default, computed per file). Unlocking stretches to exact W×H.
+                    <strong className="text-[var(--text-primary)]">Fill &amp; Stretch:</strong>{' '}
+                    Fill crops centered to cover the target frame; Stretch maps directly to exact W×H.
                   </li>
                   <li>
-                    <strong className="text-[var(--text-primary)]">Fit within (max dimension):</strong>{' '}
-                    Limits the longest edge to a preset (512–3840px) or custom value while preserving aspect ratio.
-                  </li>
-                  <li>
-                    <strong className="text-[var(--text-primary)]">Safety &amp; upscaling:</strong>{' '}
-                    &ldquo;Don&apos;t enlarge smaller images&rdquo; skips upscaling in Custom/Fit modes. Hard cap of 16,384px per side and 100 megapixels protects worker memory.
+                    <strong className="text-[var(--text-primary)]">Stepwise Halving &amp; Bounds:</strong>{' '}
+                    Uses EXIF-oriented dimensions, stepwise halving for &gt;2x downscales to prevent aliasing, and enforces a 16,384px / 100MP safety cap.
                   </li>
                 </ul>
               </div>
