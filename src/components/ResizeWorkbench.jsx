@@ -236,12 +236,17 @@ export const ResizeWorkbench = memo(function ResizeWorkbench({
   const targetPreview = useMemo(() => {
     if (!srcDims) return null;
     const activeMode = resizeConfig?.mode === 'off' ? 'custom' : (resizeConfig?.mode || 'custom');
+    const safeOptions = {
+      ...resizeConfig,
+      width: resizeConfig?.width >= 1 ? resizeConfig.width : srcDims.width,
+      height: resizeConfig?.height >= 1 ? resizeConfig.height : srcDims.height,
+    };
     try {
       const res = computeTargetSize({
         srcW: srcDims.width,
         srcH: srcDims.height,
         mode: activeMode,
-        options: resizeConfig,
+        options: safeOptions,
       });
       return { ...res, error: null };
     } catch (err) {
@@ -446,7 +451,11 @@ export const ResizeWorkbench = memo(function ResizeWorkbench({
                 <span className="text-[10px] font-mono uppercase text-[var(--text-muted)]">Width</span>
                 <NumericField
                   ariaLabel="Target width in pixels"
-                  value={resizeConfig?.mode === 'percentage' && targetPreview ? targetPreview.width : (resizeConfig?.width ?? srcDims?.width ?? 1080)}
+                  value={
+                    resizeConfig?.mode === 'percentage' && targetPreview
+                      ? targetPreview.width
+                      : (resizeConfig?.width >= 1 ? resizeConfig.width : (srcDims?.width ?? 1080))
+                  }
                   min={1}
                   max={MAX_DIMENSION}
                   disabled={isProcessing}
@@ -505,7 +514,11 @@ export const ResizeWorkbench = memo(function ResizeWorkbench({
                 <span className="text-[10px] font-mono uppercase text-[var(--text-muted)]">Height</span>
                 <NumericField
                   ariaLabel="Target height in pixels"
-                  value={resizeConfig?.mode === 'percentage' && targetPreview ? targetPreview.height : (resizeConfig?.height ?? srcDims?.height ?? 1080)}
+                  value={
+                    resizeConfig?.mode === 'percentage' && targetPreview
+                      ? targetPreview.height
+                      : (resizeConfig?.height >= 1 ? resizeConfig.height : (srcDims?.height ?? 1080))
+                  }
                   min={1}
                   max={MAX_DIMENSION}
                   disabled={isProcessing}
