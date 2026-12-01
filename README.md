@@ -34,8 +34,9 @@ OmniShift couples mathematical rigour with an ergonomic, dark-first studio inter
 
 ### 2.1 Studio Landing & Zero-Egress Workspace
 
-The primary view provides an instantaneous, distraction-free environment for single-file, batch, and merge operations. The workspace features three streamlined, high-performance operational modes:
+The primary view provides an instantaneous, distraction-free environment for single-file, batch, resize, and merge operations. The workspace features four streamlined, high-performance operational modes:
 - **Images (الصور):** Transcode, compress, or export images to WebP, AVIF, PNG, JPEG, BMP, ICO, or consolidate multiple staged images into a single multi-page PDF Document.
+- **Resize:** Dedicated single-image Resize Studio with live canvas preview, exact `W × H` pixel inputs, aspect-ratio lock, quick scale percentages, searchable social presets, Fit/Fill/Stretch modes, and padding backgrounds.
 - **Documents (PDF) (المستندات):** Transform PDF files in volatile memory into editable Word (`.docx`), Plain Text (`.txt`), High-Res Pages as PNG (`.png` for single page, `.zip` for multi-page), or **Merge 2+ PDFs into a single unified PDF (`.pdf`)**.
 - **Combine / Merge (دمج الملفات):** Stitch multiple PDFs, multiple images, or mixed PDF + Image collections directly into a single unified PDF document.
 
@@ -129,6 +130,22 @@ The analysis highlights five fundamental operational metrics:
 
 ---
 
+### 2.7 Resize Studio (Live Visual Canvas & Social Presets)
+
+OmniShift includes a dedicated **Resize** mode tailored for single-image dimension editing with an instant, interactive visual preview—executing 100% in client memory without server roundtrips.
+
+Key capabilities of the Resize Studio:
+- **Auto-Detected Original Dimensions:** Upon dropping an image, EXIF-oriented `Width × Height` dimensions are automatically decoded and populated into the `Width` and `Height` fields.
+- **Custom Size & Aspect Ratio Lock:** Enter exact target dimensions in pixels (`1–16384 px`) with a toggleable aspect-ratio lock, or use one-click **Quick Scale** percentages (`25%`, `50%`, `75%`, `100%`, `150%`, `200%`) with proportional live preview scaling.
+- **Searchable Social & Display Presets:** One-click sizing presets including `Instagram Post (1080×1080)`, `Instagram Story / Reel (1080×1920)`, `YouTube Thumbnail (1280×720)`, `Presentation 16:9 (1920×1080)`, `4K UHD (3840×2160)`, `Facebook Cover (820×312)`, `X / Twitter Post (1600×900)`, `LinkedIn Banner (1584×396)`, and `Square Avatar (512×512)`.
+- **Aspect Ratio Fit & Padding Background:**
+  - **Fit (Default):** Preserves 100% of the image with zero cropping and fills any remaining canvas space using your choice of `Transparent`, `White`, `Black`, or `Blur` padding.
+  - **Fill:** Center-crops the image to cover the target dimensions edge-to-edge.
+  - **Stretch:** Maps the image directly to exact `W × H` dimensions.
+- **Quality & Memory Protection:** Uses stepwise halving resampling for `>2x` downscales to prevent aliasing, includes a `"Don't enlarge smaller images"` guard, enforces a `16,384 px` / `100 MP` safety cap, and lets you export directly to `PNG`, `JPEG`, `WebP`, or `AVIF` with instant size-delta telemetry.
+
+---
+
 ## 3. System Architecture & Technical Specifications
 
 ### 3.1 Zero-Copy Transferable Pipeline
@@ -162,7 +179,7 @@ Browsers do not automatically garbage collect memory references tied to `blob:` 
 
 | Subsystem | Input Formats | Output Formats | Internal Engine & Method |
 | :--- | :--- | :--- | :--- |
-| **Raster Engine** | PNG, JPEG, JPG, WebP, AVIF, HEIC, BMP, ICO | WebP, AVIF, PNG, JPEG, PDF Document (single or consolidated multi-page), BMP, ICO | `OffscreenCanvas`, native browser codecs, hardware quantization, bicubic resampling, and in-memory multi-page PDF compilation via `pdf-lib`. |
+| **Raster & Resize Engine** | PNG, JPEG, JPG, WebP, AVIF, HEIC, BMP, ICO | WebP, AVIF, PNG, JPEG, PDF Document (single or consolidated multi-page), BMP, ICO | `OffscreenCanvas`, native browser codecs, stepwise halving resampling, Fit/Fill/Stretch framing, padding backgrounds (`Transparent`/`White`/`Black`/`Blur`), and in-memory multi-page PDF compilation via `pdf-lib`. |
 | **Document Transmutation Engine** | PDF | Word (.docx), Plain Text (.txt), Pages as PNG (.png / .zip archive), Unified Merged PDF (.pdf for 2+ files) | `pdfjs-dist` text tokenization, layout-aware reconstruction, `docx` XML generation with native RTL text shaping, 2x OffscreenCanvas rendering, and zero-copy PDF splicing via `pdf-lib`. |
 | **Universal Combine & Merge Engine** | Multiple PDFs, Multiple Images, or Mixed PDFs + Images | Unified PDF (.pdf) | In-memory stream splicing via `pdf-lib`, proportional image embedding, page sequence preservation, auto-mode switching, and empty-stream guards. |
 | **Vector Engine** | SVG | Minified SVG, High-Res PNG, WebP, JPEG | XML AST parsing, namespace pruning, decimal precision truncation, and vector-to-raster OffscreenCanvas conversion. |
