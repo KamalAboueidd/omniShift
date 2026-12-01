@@ -13,6 +13,7 @@ import {
   Maximize2,
   Crop,
   Move,
+  Info,
 } from 'lucide-react';
 import { cn, formatBytes, formatSizeDelta, triggerDownload } from '../lib/utils';
 import { memoryManager } from '../lib/memoryManager';
@@ -153,6 +154,8 @@ export const ResizeWorkbench = memo(function ResizeWorkbench({
   const [previewUrl, setPreviewUrl] = useState(null);
   const [srcDims, setSrcDims] = useState(null);
   const [presetQuery, setPresetQuery] = useState('');
+  const [lastAppliedKey, setLastAppliedKey] = useState(null);
+  const [showUnchangedHint, setShowUnchangedHint] = useState(false);
 
   const rawFile = fileItem?.file;
   const isCompleted = conversionState === 'completed';
@@ -295,6 +298,37 @@ export const ResizeWorkbench = memo(function ResizeWorkbench({
 
   const originalBytes = fileItem?.originalBytes || rawFile?.size || 0;
   const transmutedBytes = fileItem?.blob?.size || fileItem?.telemetry?.transmutedBytes || 0;
+
+  const currentSettingsKey = useMemo(
+    () =>
+      JSON.stringify({
+        file: `${rawFile?.name || ''}_${rawFile?.size || 0}_${rawFile?.lastModified || 0}`,
+        mode: resizeConfig?.mode || 'custom',
+        width: targetPreview?.width ?? resizeConfig?.width,
+        height: targetPreview?.height ?? resizeConfig?.height,
+        percentage: resizeConfig?.percentage,
+        lockAspect: resizeConfig?.lockAspect !== false,
+        fitMode,
+        padBg,
+        dontEnlarge: resizeConfig?.dontEnlarge !== false,
+        targetMimeType,
+      }),
+    [rawFile, resizeConfig, targetPreview, fitMode, padBg, targetMimeType]
+  );
+
+  const isUnchangedBlocked = Boolean(
+    showUnchangedHint && isCompleted && lastAppliedKey && currentSettingsKey === lastAppliedKey
+  );
+
+  const handleActionClick = () => {
+    if (isCompleted && lastAppliedKey && currentSettingsKey === lastAppliedKey) {
+      setShowUnchangedHint(true);
+      return;
+    }
+    setShowUnchangedHint(false);
+    setLastAppliedKey(currentSettingsKey);
+    onStartConversion?.();
+  };
 
   return (
     <div className="w-full mt-4 space-y-4">
@@ -762,15 +796,23 @@ export const ResizeWorkbench = memo(function ResizeWorkbench({
               </div>
             </div>
           ) : (
-            <button
-              type="button"
-              disabled={Boolean(targetPreview?.error)}
-              onClick={onStartConversion}
-              className="w-full h-10 rounded-lg bg-[#FF5A1F] text-xs sm:text-sm font-semibold text-black hover:bg-[#ff6f3b] transition-colors cursor-pointer shadow-xs inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <span>{isCompleted ? 'Resize Again' : 'Resize Image'}</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={Boolean(targetPreview?.error)}
+                onClick={handleActionClick}
+                className="w-full h-10 rounded-lg bg-[#FF5A1F] text-xs sm:text-sm font-semibold text-black hover:bg-[#ff6f3b] transition-colors cursor-pointer shadow-xs inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <span>{isCompleted ? 'Resize Again' : 'Resize Image'}</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+              {isUnchangedBlocked && (
+                <p className="text-[11px] font-mono text-[var(--text-muted)] flex items-center gap-1.5 px-0.5">
+                  <Info className="h-3.5 w-3.5 text-[#FF5A1F] shrink-0" />
+                  <span>Same settings — change dimensions, fit, or format to resize again.</span>
+                </p>
+              )}
+            </div>
           )}
         </div>
       </div>
