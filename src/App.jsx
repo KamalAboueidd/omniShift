@@ -13,6 +13,7 @@ import { useBatchTransmute } from './hooks/useBatchTransmute';
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { useLanguage } from './context/LanguageContext';
 import { memoryManager } from './lib/memoryManager';
+import { saveWorkspaceSession, loadWorkspaceSession, clearWorkspaceSession } from './lib/sessionStorage';
 import { triggerDownload } from './lib/utils';
 import { createWorkerInterval } from './lib/workerTimer';
 
@@ -148,6 +149,7 @@ export const App = () => {
   const [processingProgress, setProcessingProgress] = useState(0);
 
   const addMoreInputRef = useRef(null);
+  const hasHydratedSessionRef = useRef(false);
 
   const {
     enqueueFiles,
@@ -176,6 +178,42 @@ export const App = () => {
   useEffect(() => {
     conversionStateRef.current = conversionState;
   }, [conversionState]);
+
+  // Hydrate persisted workspace files & mode from IndexedDB on mount
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const saved = await loadWorkspaceSession();
+      if (cancelled) return;
+      hasHydratedSessionRef.current = true;
+      if (saved && saved.files?.length > 0 && workbenchFilesRef.current.length === 0) {
+        setMode(saved.mode);
+        setTargetMimeType(saved.targetMimeType);
+        setConversionState(saved.conversionState);
+        setWorkbenchFiles(saved.files);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist staged/completed files & active mode in IndexedDB across reloads
+  useEffect(() => {
+    if (!hasHydratedSessionRef.current || isProcessing || conversionState === 'converting') {
+      return;
+    }
+    if (workbenchFiles.length === 0) {
+      clearWorkspaceSession();
+      return;
+    }
+    saveWorkspaceSession({
+      mode,
+      targetMimeType,
+      conversionState,
+      files: workbenchFiles,
+    });
+  }, [workbenchFiles, mode, targetMimeType, conversionState, isProcessing]);
 
   // Classify active input context dynamically
   const activeFileType = useMemo(() => {
@@ -453,6 +491,7 @@ export const App = () => {
   // Strict Memory Disposal: Cleanly revokes all ObjectURLs and resets queue state
   const handleClearAll = useCallback(() => {
     memoryManager.revokeAll();
+    clearWorkspaceSession();
     setWorkbenchFiles([]);
     setConversionState('staged');
     setWasAutoDownloaded(false);
