@@ -18,13 +18,18 @@ A high-performance, strictly client-side data transmutation engine designed for 
 
 ## 1. Executive Summary & Core Motivation
 
-### 1.1 Why We Built OmniShift
-Modern web applications demand fast asset delivery, and choosing the right media format has a direct impact on **page load speed, Core Web Vitals, and rendering performance**:
-- **Modern Raster Formats (`WebP` / `AVIF`) vs. Legacy (`PNG` / `JPEG`):** Converting heavy PNG or JPEG assets to **WebP** drastically reduces payload sizes (often by 40–80%) while preserving visual quality and alpha transparency, resulting in significantly faster page loads.
+### <img src="src/assets/icon-motivation.svg" width="20" height="20" align="absmiddle" /> 1.1 Why We Built OmniShift
+
+> **Performance, Vector Sharpness, and Zero Sequential Waiting.**
+
+Modern web applications demand fast asset delivery, and choosing the right media format directly impacts **page load speed, Core Web Vitals, and rendering performance**:
+- **Modern Raster Formats (`WebP` / `AVIF`) vs. Legacy (`PNG` / `JPEG`):** Converting heavy PNG or JPEG assets to **WebP** drastically reduces payload sizes (often by **40–80%**) while preserving visual quality and alpha transparency, resulting in significantly faster page loads.
 - **Vector Graphics (`SVG`) vs. Pixel Grids:** Unlike raster formats built from fixed pixel grids, **SVG** is a **vector format** composed of mathematical lines, curves, and paths—keeping icons and logos razor-sharp at any screen density or zoom level.
 - **The Sequential Server-Side Bottleneck:** Existing online converters are **server-side** and often force users to **upload and wait for one image at a time** (or queue behind rate limits), wasting bandwidth and exposing private files to third-party servers.
 
-**OmniShift** was built to eliminate this friction completely: process **batches in parallel** using your own CPU cores and browser RAM, with **zero uploads**, **instant execution**, and **complete privacy**.
+**OmniShift** eliminates this friction completely: process **batches in parallel** using your own CPU cores and browser RAM, with **zero uploads**, **instant execution**, and **complete privacy**.
+
+---
 
 ### 1.2 Legacy Cloud Model vs. Sovereign Browser Runtime
 Traditional web converters enforce an obsolete client-server topology where files must be uploaded over the public internet, queued on remote servers, and downloaded back:
@@ -33,16 +38,31 @@ Traditional web converters enforce an obsolete client-server topology where file
 - **Infrastructure Overhead:** Servers require persistent bandwidth, compute clusters, and recurring storage expenditure.
 - **Network Dependency:** Offline, air-gapped, or low-connectivity workflows are impossible.
 
-### 1.3 Engineering Challenges & What We Solved
-Building a production-grade, 100% client-side media runtime surfaced several real-world browser engineering challenges—each solved deterministically in this repository:
+---
 
-| Challenge Encountered | Root Cause | OmniShift Solution |
-| :--- | :--- | :--- |
-| **Losing Files on Page Reload** | `blob:` URLs and React state live only in volatile RAM, so refreshing the tab wiped staged files and converted outputs. | **IndexedDB Workspace Persistence (`omnishift_session_db`):** Stores binary `File` and `Blob` objects locally in the browser's NoSQL database alongside mode/telemetry metadata, restoring everything and regenerating fresh `blob:` URLs on reload. |
-| **Sequential / UI-Blocking Processing** | Running heavy image/PDF codecs on the main thread freezes the UI, while cloud tools process one file at a time. | **Multi-Threaded Web Worker Pool:** Distributes up to 20 files / 100 MB in parallel across `hardwareConcurrency - 1` workers using **Zero-Copy Transferable `ArrayBuffer`** objects (~0.4 ms transfer overhead). |
-| **Blurry / Aliased Downscales & Rotated Photos** | Single-pass canvas scaling causes jagged aliasing on `>2x` downscales, and raw decoders ignore phone camera EXIF rotation. | **EXIF-First Decoding + Stepwise Halving:** Decodes with `imageOrientation: 'from-image'` before computing dimensions, applies stepwise halving for `>2x` downscales, and enforces a `16,384 px` / `100 MP` safety cap. |
-| **Content Cropping in Aspect-Ratio Resizing** | Standard cover-resizing crops edges off infographics and portraits when changing aspect ratios (e.g., `16:9` → `1:1`). | **Fit-First Resize Studio:** Defaults to **Fit (contain)** so 100% of the image stays visible with selectable `Transparent`, `White`, `Black`, or `Blur` padding—alongside `Fill` and `Stretch` modes. |
-| **Memory Leaks & Worker CJS Bundling (`pako`)** | Unrevoked `blob:` URLs leak RAM across batches, and legacy CJS libraries (`pako` inside `pdf-lib`) fail ESM worker imports in dev mode. | **Deterministic `MemoryManager` + `pakoShim`:** Tracks and revokes every `ObjectURL` on reset/download, and pre-bundles `pako` via Vite `optimizeDeps` + ESM shim. |
+### <img src="src/assets/icon-challenges.svg" width="20" height="20" align="absmiddle" /> 1.3 Engineering Challenges & What We Solved
+
+> **Real browser-level problems encountered while building OmniShift—and how each was engineered cleanly.**
+
+- **1. Losing Files & State on Page Reload**
+  > **Problem:** `blob:` URLs and React state live only in volatile RAM, so refreshing the browser tab wiped staged files and converted outputs.
+  > **Solution:** Implemented **IndexedDB Workspace Persistence (`omnishift_session_db`)** to store binary `File` and `Blob` objects locally alongside mode and telemetry metadata, automatically restoring everything and regenerating fresh `blob:` URLs on reload.
+
+- **2. Sequential Processing & Main-Thread Freezing**
+  > **Problem:** Running heavy image/PDF codecs on the main thread freezes the UI, while cloud tools force one-by-one file queues.
+  > **Solution:** Built a **Multi-Threaded Web Worker Pool** (`hardwareConcurrency - 1`) that processes up to 20 files / 100 MB in parallel using **Zero-Copy Transferable `ArrayBuffer`** objects (~0.4 ms transfer overhead).
+
+- **3. Blurry Downscales & Phone EXIF Rotation Bugs**
+  > **Problem:** Single-pass canvas scaling introduces jagged aliasing on `>2x` downscales, and raw decoders ignore camera EXIF orientation.
+  > **Solution:** Decodes with `imageOrientation: 'from-image'` before computing dimensions, applies **stepwise halving resampling** for `>2x` downscales, and enforces a `16,384 px` / `100 MP` safety cap.
+
+- **4. Content Cropping During Aspect-Ratio Resizing**
+  > **Problem:** Standard cover-resizing crops edges off infographics and portraits when switching aspect ratios (e.g., `16:9` → `1:1`).
+  > **Solution:** Built **Resize Studio** with **Fit (contain)** as the default so 100% of the image stays visible, with selectable `Transparent`, `White`, `Black`, or `Blur` padding alongside `Fill` and `Stretch` modes.
+
+- **5. Browser Memory Leaks & Worker CJS Bundling (`pako`)**
+  > **Problem:** Unrevoked `blob:` URLs leak RAM across batches, and legacy CJS dependencies (`pako` inside `pdf-lib`) fail ESM worker imports in dev mode.
+  > **Solution:** Added deterministic `MemoryManager` revocation on reset/download and configured Vite `optimizeDeps` + `pakoShim` for clean ESM worker bundling.
 
 ---
 
